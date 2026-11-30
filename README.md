@@ -57,6 +57,10 @@ This project is built on the [UTMIST ML Seed](https://github.com/UTMIST/utmist-m
 - [Workflows](docs/README.md#documentation) — research versus engineering workflows.
 - [Contributing](docs/contributing/guidelines.md) — branch naming, commits, and pull requests.
 
+## Contributors
+
+Japleen
+
 ## License
 
 This repository inherits the [MIT License](LICENSE) from UTMIST ML Seed. Confirm that the license is appropriate for the project and compatible with the licenses of its datasets, models, and dependencies before distribution.
