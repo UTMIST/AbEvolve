@@ -19,7 +19,6 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-
 COLUMNS = (
     "antibody_name",
     "heavy_chain_seq",
