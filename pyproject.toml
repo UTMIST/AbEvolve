@@ -17,6 +17,7 @@ dependencies = [
     "pyarrow>=15.0",
     "matplotlib>=3.8",
     "tqdm>=4.66",
+    "pymoo>=0.6",
 ]
 
 [project.optional-dependencies]
@@ -37,12 +38,15 @@ cv = [
     "Pillow>=10.2",
     "timm>=0.9",
 ]
+opt = [
+    "pymoo>=0.6",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.3",
 ]
 all = [
-    "utmist-ml-seed[ml,cv,dev]",
+    "utmist-ml-seed[ml,cv,dev,opt]",
 ]
 
 [tool.ruff]
