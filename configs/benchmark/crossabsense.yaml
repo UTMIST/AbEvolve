@@ -2,6 +2,9 @@ upstream_commit: ccc23ebcb0c53e2f4a843d1e520736e91fd04dbf
 model_revision: v0.9.1
 property: Tm2
 model_directory: Tm2_3595cc57
+evaluation_models:
+  Tm2: Tm2_3595cc57
+  Titer: Titer_3595cc57
 dataset_revision: 8c2dcdd47b91c9dfceb6ed072021cdbb8c748b01
 dataset_filename: GDPa1_v1.4_20260819.csv
 volume: crossabsense-data

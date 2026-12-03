@@ -22,6 +22,7 @@ ENCODERS_PATH = (
     if modal.is_local()
     else Path("/opt/CrossAbSense/src/encoders")
 )
+PRECOMPUTE_PATH = ENCODERS_PATH.parent / "utils/precompute_embeddings.py"
 
 app = modal.App("crossabsense-baseline")
 
@@ -48,7 +49,7 @@ image = (
     .run_commands(
         "python -m pip install modal==1.6.4",
     )
-    # Overlay our two edited upstream files; keep the rest at the pinned commit.
+    # Overlay our compatibility edits; keep the rest at the pinned commit.
     .add_local_file(
         str(ENCODERS_PATH / "prott5_encoder.py"),
         "/opt/CrossAbSense/src/encoders/prott5_encoder.py",
@@ -59,6 +60,21 @@ image = (
         "/opt/CrossAbSense/src/encoders/esmc_encoder.py",
         copy=True,
     )
+    .add_local_file(
+        str(PRECOMPUTE_PATH),
+        "/opt/CrossAbSense/src/utils/precompute_embeddings.py",
+        copy=True,
+    )
+    .add_local_file(
+        str(ENCODERS_PATH.parent / "run_cv.py"),
+        "/opt/CrossAbSense/src/run_cv.py",
+        copy=True,
+    )
+    .add_local_file(
+        str(ENCODERS_PATH.parent / "train.py"),
+        "/opt/CrossAbSense/src/train.py",
+        copy=True,
+    )
     .env({
         "ESM_API_URL": CONFIG["esm_api_url"],
         "HF_HOME": "/data/cache/huggingface",
@@ -67,7 +83,9 @@ image = (
         "TOKENIZERS_PARALLELISM": "false",
         "WANDB_MODE": "disabled",
     })
-    .add_local_file(str(CONFIG_PATH), "/etc/crossabsense.yaml")
+    .add_local_file(str(CONFIG_PATH), "/etc/crossabsense.yaml", copy=True)
+    # Required by the authors' scripts/download_dataset.py.
+    .pip_install("datasets==3.6.0")
 )
 
 volume = modal.Volume.from_name(
@@ -85,7 +103,7 @@ volume = modal.Volume.from_name(
     timeout=CONFIG["timeout_seconds"],
     secrets=[modal.Secret.from_name(CONFIG["hf_secret"])],
 )
-def download_models():
+def download_models(properties=None):
     """Persist both the checkpoint and its required full-chain reference data."""
     import subprocess
     import sys
@@ -94,16 +112,17 @@ def download_models():
     from huggingface_hub import hf_hub_download
 
     try:
-        subprocess.run(
-            [
-                sys.executable, "scripts/download_models.py",
-                "--property", CONFIG["property"],
-                "--revision", CONFIG["model_revision"],
-                "--models-dir", "/data/models",
-            ],
-            cwd="/opt/CrossAbSense",
-            check=True,
-        )
+        for property_name in properties or [CONFIG["property"]]:
+            subprocess.run(
+                [
+                    sys.executable, "scripts/download_models.py",
+                    "--property", property_name,
+                    "--revision", CONFIG["model_revision"],
+                    "--models-dir", "/data/models",
+                ],
+                cwd="/opt/CrossAbSense",
+                check=True,
+            )
         source = hf_hub_download(
             "ginkgo-datapoints/GDPa1",
             CONFIG["dataset_filename"],
@@ -200,6 +219,63 @@ def smoke_test():
         return {"csv": output_path.read_text(), "manifest": manifest}
     finally:
         volume.commit()
+
+
+@app.function(
+    image=image.add_local_file(
+        str(ROOT / "benchmarks/eval_crossabsense.py") if modal.is_local()
+        else "/opt/abevolve/eval_crossabsense.py",
+        "/opt/abevolve/eval_crossabsense.py",
+    ),
+    gpu=CONFIG["gpu"],
+    cpu=CONFIG["cpu"],
+    memory=CONFIG["memory_mb"],
+    timeout=CONFIG["timeout_seconds"],
+    volumes={"/data": volume},
+    secrets=[modal.Secret.from_name(CONFIG["hf_secret"]),
+             modal.Secret.from_name(CONFIG["esm_secret"])],
+)
+def evaluate_splits(split_csvs, run_name):
+    """Run the same evaluator remotely and return its small result files."""
+    import subprocess
+    import sys
+
+    volume.reload()
+    run_dir = Path("/data/results/crossabsense") / run_name
+    input_dir = run_dir / "splits"
+    input_dir.mkdir(parents=True, exist_ok=False)
+    for split, content in split_csvs.items():
+        (input_dir / f"{split}.csv").write_text(content)
+    try:
+        subprocess.run([
+            sys.executable, "/opt/abevolve/eval_crossabsense.py",
+            "--config", "/etc/crossabsense.yaml",
+            "--data-dir", str(input_dir),
+            "--reference", "/data/inputs/GDPa1_complete.csv",
+            "--models-dir", "/data/models", "--upstream-dir", "/opt/CrossAbSense",
+            "--output-dir", str(run_dir), "--device", "cuda",
+        ], check=True)
+        return {path.name: path.read_text() for path in run_dir.iterdir() if path.is_file()}
+    finally:
+        volume.commit()
+
+
+@app.local_entrypoint()
+def evaluate(data_dir="data/processed/paired_chains", output_dir="results/crossabsense"):
+    """Evaluate both splits: modal run benchmarks/modal_crossabsense.py::evaluate."""
+    from datetime import datetime, timezone
+
+    split_csvs = {split: (Path(data_dir) / f"{split}.csv").read_bytes().decode("utf-8")
+                 for split in ("val", "test")}
+    run_name = datetime.now(timezone.utc).strftime("eval-%Y%m%dT%H%M%SZ")
+    download_models.remote(list(CONFIG["evaluation_models"]))
+    artifacts = evaluate_splits.remote(split_csvs, run_name)
+    destination = Path(output_dir) / run_name
+    destination.mkdir(parents=True, exist_ok=False)
+    for filename, content in artifacts.items():
+        (destination / filename).write_text(content)
+    print((destination / "metrics.md").read_text())
+    print(f"Saved evaluation artifacts to {destination}")
 
 
 @app.local_entrypoint()
