@@ -1,53 +1,38 @@
-# CrossAbSense baseline metrics
+# CrossAbSense Baseline Metrics
 
-## GDPa1 cross-validation
+## 1. GDPa1 Cross-Validation
 
-Full five-fold CV on Modal using upstream GDPa1 fold assignments and default
-property settings. Each fold selects its checkpoint by validation Spearman.
-Values are **mean ± population standard deviation** across validation folds.
+CrossAbSense was trained using the default property-specific configurations and the original GDPa1 five-fold assignments. Checkpoints were selected based on validation Spearman correlation.
 
-| Property | Labelled rows | Spearman | Pearson r | RMSE | R² |
-| --- | --- | --- | --- | --- | --- |
-| Thermostability (Tm2) | 193 | 0.445 ± 0.142 | 0.439 ± 0.203 | 2.896 ± 0.406 °C | −0.040 ± 0.316 |
-| Expression (Titer) | 239 | 0.397 ± 0.123 | 0.415 ± 0.138 | 118.058 ± 20.314 µg/mL | 0.037 ± 0.132 |
+Results are reported as **mean ± standard deviation** across five validation folds.
 
-Both runs saved five fold checkpoints and a final model trained on all labelled
-rows. Artifacts are on Modal Volume `crossabsense-data`, under
-`/results/crossabsense/cv-full-20261202/<property>/`.
+| Property | Samples | Spearman ρ | Pearson r | RMSE | R² |
+|---|---:|---:|---:|---:|---:|
+| Tm2 | 193 | 0.445 ± 0.142 | 0.439 ± 0.203 | 2.896 ± 0.406 °C | −0.040 ± 0.316 |
+| Titer | 239 | 0.397 ± 0.123 | 0.415 ± 0.138 | 118.058 ± 20.314 µg/mL | 0.037 ± 0.132 |
 
-**Reproduction limit:** ANARCI, BioPhi, and ScaLoP are unavailable in this image;
-Titer uses upstream fallback values for affected descriptors. These scores do
-not establish exact paper reproduction. Tm2 does not use those descriptors.
+**Reproduction limitation:** Titer uses fallback values for descriptors that depend on ANARCI, BioPhi and ScaLoP. Tm2 is unaffected. These results represent an approximate reproduction rather than an exact replication of the paper.
 
-## AbEvolve validation/test diagnostic
+## 2. AbEvolve Validation/Test Evaluation
 
-Ran the released `v0.9.1` final models on the GDPa1 Tm2/Titer measurements in
-`data/processed/paired_chains/{val,test}.csv`, with batch size 1 on Modal (L40S).
-**These are not independent held-out scores:** all 90 evaluated measurement rows
-have sequence pairs in GDPa1, the released models' training dataset.
-Titer also uses fallback descriptors for unavailable ANARCI/BioPhi/ScaLoP tools.
+The released CrossAbSense v0.9.1 checkpoints were evaluated on GDPa1 Tm2 and Titer measurements within AbEvolve's paired-chain splits.
 
-| Split | Property | Measurements | Spearman | Pearson r | RMSE | R² |
-| --- | --- | --- | --- | --- | --- | --- |
-| val | Tm2 | 19 | 0.6035 | 0.5544 | 2.7839 °C | 0.2667 |
-| val | Titer | 23 | 0.7619 | 0.6277 | 83.4306 µg/mL | 0.2888 |
-| test | Tm2 | 19 | 0.4544 | 0.5661 | 2.9687 °C | 0.1678 |
-| test | Titer | 29 | 0.5332 | 0.5163 | 120.7901 µg/mL | 0.2114 |
+| Split | Property | Samples | Spearman ρ | Pearson r | RMSE | R² |
+|---|---|---:|---:|---:|---:|---:|
+| Validation | Tm2 | 19 | 0.604 | 0.554 | 2.784 °C | 0.267 |
+| Validation | Titer | 23 | 0.762 | 0.628 | 83.431 µg/mL | 0.289 |
+| Test | Tm2 | 19 | 0.454 | 0.566 | 2.969 °C | 0.168 |
+| Test | Titer | 29 | 0.533 | 0.516 | 120.790 µg/mL | 0.211 |
 
-125 validation and 2,577 test rows are excluded: FLAb and other properties/assays
-are outside this evaluation. AUROC/Accuracy do not apply to these regression endpoints.
-For an independent benchmark, train decoders using only the AbEvolve training split.
+**These are diagnostic results, not independent held-out benchmarks.** All evaluated sequence pairs occur in GDPa1, the released models' training dataset. FLAb measurements and unsupported experimental endpoints were excluded.
 
-Reproduce from the repository root:
+## 3. AbEvolve Benchmarking
 
-```bash
-modal run benchmarks/modal_crossabsense.py::evaluate
-```
+For fair comparison against other developability predictors:
 
-Run: [Modal, December 3, 2026](https://modal.com/apps/anthonyyunli/main/ap-pEIoTqWAIWrxPkJjMWBr0T).
-Local artifacts: `results/crossabsense/eval-20261203T061504Z/`.
-The same directory persists under `/results/crossabsense/` on Volume
-`crossabsense-data`. `metrics.json` records full precision metrics, split/checkpoint
-SHA256 hashes and commands; `*_predictions.csv` contains aligned labels and predictions.
+- Train property-specific decoders using AbEvolve's shared cluster-aware partitions.
+- Evaluate all architectures using identical splits and experimental endpoints.
+- Report Spearman, Pearson, RMSE and R².
+- Use GDPa3 as an independent external benchmark after checking for training-data overlap.
 
-See [inputs, outputs, and tensor shapes](CROSSABSENSE_IO.md) for pipeline usage.
+See [CrossAbSense inputs, outputs, and tensor shapes](CROSSABSENSE_IO.md) for model integration.

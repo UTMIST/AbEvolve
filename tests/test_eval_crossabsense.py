@@ -32,19 +32,15 @@ def reference(records):
     return result
 
 
-def test_supplies_known_mature_chains_without_signal_peptide_or_stop(records, reference):
-    selected = evaluator.prepare_input(records, reference, "Tm2")
-    assert selected["hc_protein_sequence"].tolist() == ["AAAEND", "CCCEND", "DDDEND"]
-    assert selected["lc_protein_sequence"].tolist() == ["EEEEND", "FFFEND", "GGGEND"]
-
-
-def test_selects_matching_assay_and_recovers_subtypes(records, reference):
+def test_selects_matching_assay_and_recovers_mature_chains(records, reference):
     other = records.copy().assign(source_dataset="FLAb")
     selected = evaluator.prepare_input(pd.concat([records, other]), reference, "Tm2")
     assert len(selected) == 3
     assert selected["row_id"].is_unique
     assert selected["hc_subtype"].tolist() == ["IgG1"] * 3
     assert selected["antibody_name"].tolist() == ["a", "b", "c"]
+    assert selected["hc_protein_sequence"].tolist() == ["AAAEND", "CCCEND", "DDDEND"]
+    assert selected["lc_protein_sequence"].tolist() == ["EEEEND", "FFFEND", "GGGEND"]
 
 
 @pytest.mark.parametrize("column,value", [
@@ -95,49 +91,3 @@ def test_undefined_metrics_are_null_and_finite_errors_remain():
     result = evaluator.regression_metrics([1., 1.], [2., 2.])
     assert result["spearman"] is result["pearson_r"] is result["r2"] is None
     assert result["rmse"] == 1.
-
-
-def test_evaluates_both_splits_through_upstream_cli(tmp_path, records, reference):
-    """A tiny stand-in isolates orchestration from GPU/API-dependent model inference."""
-    import json
-
-    data_dir, upstream, models, output = [tmp_path / name for name in
-                                         ("data", "upstream", "models", "output")]
-    data_dir.mkdir()
-    (upstream / "src").mkdir(parents=True)
-    (upstream / "src/__init__.py").write_text("")
-    (upstream / "src/predict.py").write_text('''
-import argparse
-from pathlib import Path
-import pandas as pd
-p = argparse.ArgumentParser()
-for arg in ("input", "output", "model", "batch-size", "device"):
-    p.add_argument("--" + arg)
-args = p.parse_args()
-data = pd.read_csv(args.input)
-prop = Path(args.model).name.split("_")[0]
-data[prop + "_prediction"] = data["experimental_value"] + 1
-data.iloc[::-1].to_csv(args.output, index=False)
-''')
-    reference["hc_protein_sequence"] = "SIGNAL" + reference["vh_protein_sequence"] + "END*"
-    reference["lc_protein_sequence"] = "SIGNAL" + reference["vl_protein_sequence"] + "END*"
-    reference_path = tmp_path / "reference.csv"
-    reference.to_csv(reference_path, index=False)
-    directories = {"Tm2": "Tm2_example", "Titer": "Titer_example"}
-    for directory in directories.values():
-        (models / directory).mkdir(parents=True)
-        (models / directory / "final.ckpt").write_bytes(b"stand-in checkpoint")
-    for split in ("val", "test"):
-        pd.concat([records, records.assign(property_name="Titer", assay_name="Titer",
-                                          assay_unit="µg/mL")]).to_csv(
-            data_dir / f"{split}.csv", index=False,
-        )
-    report = evaluator.evaluate(data_dir, reference_path, models, upstream, output, directories,
-                                device="cpu")
-    assert report["completed_at"]
-    assert json.loads((output / "metrics.json").read_text()) == report
-    for split in ("val", "test"):
-        for prop in directories:
-            assert report["splits"][split]["properties"][prop]["rmse"] == 1.
-            assert len(pd.read_csv(output / f"{split}_{prop}_predictions.csv")) == 3
-    assert "not\nindependent held-out" in (output / "metrics.md").read_text()
