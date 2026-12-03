@@ -1,6 +1,7 @@
 # Documentation
 
 - [Setup](setup/installation.md) — prerequisites and installation
+- [CrossAbSense on Modal](setup/crossabsense.md) — baseline setup and inference
 - Usage
   - [Commands](usage/commands.md) — train, evaluate, lint, test
   - [Project structure](usage/project-structure.md)
